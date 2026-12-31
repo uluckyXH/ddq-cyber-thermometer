@@ -113,6 +113,18 @@ struct WindowTheme: ViewModifier {
         configure()
         attachPage()
     }
+    /// Route bare arrow keys only in the visible replay window. SwiftUI focus can
+    /// otherwise stay on the scroll view or the last metric the user clicked.
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, mode == .detail, model.screen == .history,
+            attachedSheet == nil, !(firstResponder is NSTextView),
+            event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+            event.keyCode == 125 || event.keyCode == 126 {
+            model.replayMoves.send(event.keyCode == 126 ? -1 : 1)
+            return
+        }
+        super.sendEvent(event)
+    }
     override func close() {
         expiry?.cancel()
         pages.removeAll()

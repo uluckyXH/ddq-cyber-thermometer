@@ -4,7 +4,6 @@ import MacHealthGuardianCore
 struct TimelinePage: View {
     @ObservedObject var model: MonitorModel
     @State private var replay = ReplaySelection()
-    @FocusState private var focused: Bool
 
     private struct ListKey: Equatable {
         let first: UUID?
@@ -66,6 +65,7 @@ struct TimelinePage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { replay.reload(model.archive.events) }
+        .onReceive(model.replayMoves) { replay.move($0) }
         .onValueChange(of: ListKey(model.archive.events)) { _ in
             let target = model.archive.events.first.flatMap { event in
                 event.reason == "刚才卡了" && !replay.episodes.contains(where: { $0.contains(event.id) })
@@ -125,7 +125,6 @@ struct TimelinePage: View {
                             }
                             Button {
                                 replay.choose(row)
-                                focused = true
                             } label: {
                                 ReplayRow(row: row, active: row.id == selected).equatable()
                             }.touch(radius: 12).id(row.id)
@@ -134,21 +133,27 @@ struct TimelinePage: View {
                     }.padding(.horizontal, 9).padding(.top, 3).padding(.bottom, 8)
                 }.onValueChange(of: selected) { id in scroll.scrollTo(id) }
             }
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.up.square")
-                Image(systemName: "arrow.down.square")
+            HStack(spacing: 3) {
+                Button {
+                    replay.move(-1)
+                } label: {
+                    Image(systemName: "arrow.up.square").font(.system(size: 14)).frame(width: 24, height: 26)
+                }.touch(radius: 6).help("上一条记录（↑）").accessibilityLabel("上一条记录")
+                    .disabled(selected == replay.episodes.first?.id)
+                Button {
+                    replay.move(1)
+                } label: {
+                    Image(systemName: "arrow.down.square").font(.system(size: 14)).frame(
+                        width: 24, height: 26)
+                }.touch(radius: 6).help("下一条记录（↓）").accessibilityLabel("下一条记录")
+                    .disabled(selected == replay.episodes.last?.id)
                 Text("切换记录")
                 Spacer()
                 Text("\(replay.episodes.count) 次")
-            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 15).frame(height: 33).padding(
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 11).frame(height: 33).padding(
                 .bottom, 4)
         }
         .background(.primary.opacity(0.03))
-        .focusable().focused($focused).onAppear { focused = true }
-        .onMoveCommand { direction in
-            if direction == .up { replay.move(-1) }
-            if direction == .down { replay.move(1) }
-        }
     }
 
     private func day(_ date: Date) -> String {
@@ -178,6 +183,7 @@ private struct ReplayRow: View, Equatable {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         HStack(spacing: 8) {
             Image(systemName: icon).font(.system(size: 15, weight: .medium))
+                .accessibilityHidden(true)
                 .foregroundStyle(active ? Color.white : color)
                 .frame(width: 29, height: 29).background(
                     active ? Color.accentColor : color.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))

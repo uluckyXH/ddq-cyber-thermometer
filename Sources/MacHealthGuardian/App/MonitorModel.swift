@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 import UserNotifications
@@ -26,6 +27,7 @@ final class MonitorModel: ObservableObject {
     }
     private(set) var archive = ArchiveInfo()
     private(set) var beforeReplay: Screen = .metric(.temperature)
+    private(set) lazy var replayMoves = PassthroughSubject<Int, Never>()
     @Published var screen = Screen.metric(.temperature) {
         didSet {
             guard oldValue != screen else { return }

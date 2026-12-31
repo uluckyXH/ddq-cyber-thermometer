@@ -144,7 +144,7 @@ struct ReplayDetail: View {
             replay.step(item)
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: symbol(item)).foregroundStyle(
+                Image(systemName: symbol(item)).accessibilityHidden(true).foregroundStyle(
                     active ? Color.accentColor : item.kind == .recovery ? .green : .secondary)
                 Text(item.label).fontWeight(.medium).lineLimit(1)
                 Text(item.time.timeText).monospacedDigit().fixedSize()
