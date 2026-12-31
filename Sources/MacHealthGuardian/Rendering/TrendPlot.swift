@@ -16,6 +16,7 @@ struct TrendPlot: View, Equatable {
     let comparison: Color?
     let floor: Double
     let ceiling: Double
+    var maximumGap: TimeInterval = 5
     static let axisWidth: CGFloat = 63
 
     // Swift arrays share their storage for an unchanged trace. Moving the
@@ -23,7 +24,7 @@ struct TrendPlot: View, Equatable {
     nonisolated static func == (a: Self, b: Self) -> Bool {
         a.size == b.size && a.meter == b.meter && a.secondary == b.secondary
             && a.detailed == b.detailed && a.ink == b.ink && a.comparison == b.comparison
-            && a.floor == b.floor && a.ceiling == b.ceiling && a.points == b.points
+            && a.floor == b.floor && a.ceiling == b.ceiling && a.maximumGap == b.maximumGap && a.points == b.points
     }
 
     var body: some View {
@@ -99,7 +100,7 @@ struct TrendPlot: View, Equatable {
         let series = PlotPath(
             points: self.points, meter: key, size: size,
             start: start, duration: max(1, end.timeIntervalSince(start)),
-            floor: self.floor, ceiling: self.ceiling)
+            floor: self.floor, ceiling: self.ceiling, maximumGap: maximumGap)
         ctx.saveGState()
         defer { ctx.restoreGState() }
         let shades = [
@@ -147,7 +148,7 @@ struct PlotPath {
 
     init(
         points: [SamplePoint], meter: Meter, size: CGSize,
-        start: Date, duration: TimeInterval, floor: Double, ceiling: Double
+        start: Date, duration: TimeInterval, floor: Double, ceiling: Double, maximumGap: TimeInterval = 5
     ) {
         var previous: CGPoint?
         var lastTime: Date?
@@ -162,7 +163,7 @@ struct PlotPath {
         let dx = size.width / duration
         let dy = size.height / (ceiling - floor)
         for sample in points {
-            if sample.gap || lastTime.map({ sample.time.timeIntervalSince($0) > 5 }) == true {
+            if sample.gap || lastTime.map({ sample.time.timeIntervalSince($0) > maximumGap }) == true {
                 finish()
             }
             lastTime = sample.time

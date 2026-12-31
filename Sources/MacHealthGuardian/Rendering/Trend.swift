@@ -169,7 +169,7 @@ func formatBytes(_ amount: Double) -> String {
 
 extension Array where Element == SamplePoint {
     /// Resolve once per actual sample, not once per pixel the pointer crosses.
-    func sample(atFraction fraction: Double) -> SamplePoint? {
+    func sample(atFraction fraction: Double, tolerance: TimeInterval = 5) -> SamplePoint? {
         guard let first, let last else { return nil }
         let when = first.time.addingTimeInterval(
             Swift.min(1, Swift.max(0, fraction)) * last.time.timeIntervalSince(first.time))
@@ -181,6 +181,6 @@ extension Array where Element == SamplePoint {
         guard low > 0 else { return first }
         let right = self[low], left = self[low - 1]
         let result = when.timeIntervalSince(left.time) < right.time.timeIntervalSince(when) ? left : right
-        return abs(result.time.timeIntervalSince(when)) <= 5 ? result : nil
+        return abs(result.time.timeIntervalSince(when)) <= tolerance ? result : nil
     }
 }

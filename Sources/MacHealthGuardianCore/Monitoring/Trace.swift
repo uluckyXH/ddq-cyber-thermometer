@@ -104,6 +104,17 @@ public struct SampleWindow: Sendable {
         storage[cursor] = Frame(point: p, names: names, readings: sensors.map(\.celsius))
         cursor = (cursor + 1) % storage.count
     }
+    /// Copy only the short interval needed by replay, without populating the full live chart cache.
+    public func samples(around time: Date, radius: TimeInterval) -> [SamplePoint] {
+        var result = [SamplePoint]()
+        for i in 1...storage.count {
+            guard let point = storage[(cursor + storage.count - i) % storage.count]?.point else { break }
+            let delta = point.time.timeIntervalSince(time)
+            if delta < -radius { break }
+            if delta <= radius { result.append(point) }
+        }
+        return result.reversed()
+    }
     public func recent(seconds: Int, sensor: String? = nil) -> [SamplePoint] {
         guard let last = storage[(cursor + storage.count - 1) % storage.count]?.point else { return [] }
         var points = [SamplePoint]()

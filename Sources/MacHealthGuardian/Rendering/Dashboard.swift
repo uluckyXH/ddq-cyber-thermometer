@@ -3,7 +3,17 @@ import MacHealthGuardianCore
 
 struct Dashboard: View {
     @ObservedObject var model: MonitorModel
+    @ViewBuilder
     var body: some View {
+        if model.screen == .history {
+            TimelinePage(model: model)
+                .frame(minWidth: 770, minHeight: 548)
+                .ignoresSafeArea()
+        } else {
+            dashboard
+        }
+    }
+    private var dashboard: some View {
         HStack(spacing: 0) {
             MonitorSidebar(model: model)
             VStack(spacing: 0) {
@@ -62,7 +72,7 @@ struct Dashboard: View {
         case .processes: ProcessPage(model: model)
         case .device: DevicePage(model: model)
         case .today: DailyPage(model: model)
-        case .history: TimelinePage(model: model)
+        case .history: EmptyView() // Replay replaces the sidebar with the event list.
         case .storage: StoragePage(model: model)
         case .appearance: AppearancePage(model: model)
         case .widgets: WidgetPage(model: model)

@@ -8,7 +8,7 @@ struct MenuPanel: View {
     @State private var pane = 0
     @State private var expanded = false
     @State private var month = Date()
-    private static let logo =
+    static let logo =
         Bundle.main.url(forResource: "Chick", withExtension: "png").flatMap { NSImage(contentsOf: $0) }
         ?? NSApplication.shared.applicationIconImage ?? NSImage(size: NSSize(width: 30, height: 30))
     init(model: MonitorModel, editing: Bool = false) {

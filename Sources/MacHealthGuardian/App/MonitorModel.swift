@@ -25,9 +25,11 @@ final class MonitorModel: ObservableObject {
         }
     }
     private(set) var archive = ArchiveInfo()
+    private(set) var beforeReplay: Screen = .metric(.temperature)
     @Published var screen = Screen.metric(.temperature) {
         didSet {
             guard oldValue != screen else { return }
+            if screen == .history { beforeReplay = oldValue }
             if chartOverride != nil { chartOverride = nil }
             if selectedSensor != nil { inspectSensor(nil) }
             updateProcessDemand()
@@ -253,11 +255,18 @@ final class MonitorModel: ObservableObject {
         if screenAwake { render?() }
     }
     func bookmark() {
+        guard preferences.events else {
+            action?(.open(.history))
+            return
+        }
         guard hasSample else { return }
         let event = enrich(MonitorEvent(point, reason: "刚才卡了"))
         change { $0.append(event) }
         captureIfNeeded([event])
         action?(.open(.history))
+    }
+    func replaySamples(at time: Date) -> [SamplePoint] {
+        points.samples(around: time, radius: 30)
     }
     private func enrich(_ event: MonitorEvent) -> MonitorEvent {
         var updated = event
