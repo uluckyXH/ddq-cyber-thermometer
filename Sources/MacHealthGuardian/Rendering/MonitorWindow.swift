@@ -92,6 +92,7 @@ struct WindowTheme: ViewModifier {
     // with the active page. Retain them only during a burst of quick switches.
     private var pages = [MonitorLayout: NSHostingView<MonitorContent>]()
     private var expiry: Task<Void, Never>?
+    private var pendingClose: Task<Void, Never>?
     var retainedLayouts: Set<MonitorLayout> { Set(pages.keys) }
     private(set) var mode: MonitorLayout
     init(model: MonitorModel, mode: MonitorLayout) {
@@ -119,13 +120,47 @@ struct WindowTheme: ViewModifier {
         if event.type == .keyDown, mode == .detail, model.screen == .history,
             attachedSheet == nil, !(firstResponder is NSTextView),
             event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
-            event.keyCode == 125 || event.keyCode == 126 {
+            event.keyCode == 125 || event.keyCode == 126
+        {
             model.replayMoves.send(event.keyCode == 126 ? -1 : 1)
             return
         }
         super.sendEvent(event)
     }
+    /// Fade the existing surface. Leaving the system's separate closing transition
+    /// running can retain a WindowServer surface after every dismissed monitor.
+    override func performClose(_ sender: Any?) {
+        guard pendingClose == nil else { return }
+        guard styleMask.contains(.closable), isVisible, !isMiniaturized,
+            !styleMask.contains(.fullScreen), attachedSheet == nil, !WindowMotion.reduced
+        else {
+            super.performClose(sender)
+            return
+        }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = 0.12
+        fade.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        fade.fillMode = .forwards
+        fade.isRemovedOnCompletion = false
+        contentView?.subviews.forEach { $0.layer?.add(fade, forKey: "monitorClose") }
+        pendingClose = Task { [weak self] in
+            do { try await Task.sleep(for: .milliseconds(125)) } catch { return }
+            self?.finishClose()
+        }
+    }
+
+    private func finishClose() {
+        pendingClose = nil
+        super.performClose(nil)
+        contentView?.subviews.forEach { $0.layer?.removeAnimation(forKey: "monitorClose") }
+    }
+
     override func close() {
+        pendingClose?.cancel()
+        pendingClose = nil
+        animationBehavior = .none
         expiry?.cancel()
         pages.removeAll()
         super.close()
@@ -138,6 +173,11 @@ struct WindowTheme: ViewModifier {
     /// An explicit window opening restores that layout's saved frame. Only an
     /// in-window layout toggle should keep the current upper-right corner.
     func transition(to next: MonitorLayout, keepCorner: Bool = false) {
+        if let pendingClose {
+            pendingClose.cancel()
+            self.pendingClose = nil
+            contentView?.subviews.forEach { $0.layer?.removeAnimation(forKey: "monitorClose") }
+        }
         guard mode != next else { return }
         remember()
         let before = mode

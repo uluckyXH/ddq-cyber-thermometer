@@ -70,6 +70,12 @@ struct MonitorSettings: Codable, Equatable {
     var quota = 32
     var events = true
     var names = true
+    // Optional for profiles written before per-event ranking limits existed.
+    var eventProcessCount: Int?
+    var eventDiskCount: Int?
+    var eventLimits: EventProcessLimits {
+        EventProcessLimits(processes: eventProcessCount ?? 10, disk: eventDiskCount ?? 5)
+    }
     var notices = false
     var cooldown = 15
     var diskWarning = 10

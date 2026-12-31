@@ -88,6 +88,13 @@ final class MonitorModel: ObservableObject {
                 if !options.names || !options.events || !options.enabled { cancelCapture() }
                 change { $0.configure(options, at: Date()) }
             }
+            if oldValue.eventLimits != preferences.eventLimits || oldValue.events != preferences.events
+                || oldValue.names != preferences.names
+            {
+                latestProcesses = nil
+                processes.eventLimits =
+                    preferences.events && preferences.names ? preferences.eventLimits : nil
+            }
             if !oldValue.notices && preferences.notices { requestNotices() }
             if oldValue.style != preferences.style || oldValue.meters != preferences.meters
                 || oldValue.mascot != preferences.mascot || oldValue.font != preferences.font
@@ -150,7 +157,25 @@ final class MonitorModel: ObservableObject {
     private var lastNotice = [String: Date]()
     private var hasSample = false
     @Published private(set) var pendingEvents = Set<UUID>()
-    private var latestProcesses: EventProcesses?
+    /// The live table shares its buffers with the visible rankings. Only resolve
+    /// attribution on the serial worker if an event actually needs those rows.
+    private enum CachedProcesses: Sendable {
+        case live(Date, [Resource: [Contributor]])
+        case captured(EventProcesses)
+        var sampledAt: Date {
+            switch self {
+            case .live(let date, _): date
+            case .captured(let snapshot): snapshot.sampledAt
+            }
+        }
+        func snapshot(limits: EventProcessLimits) -> EventProcesses {
+            switch self {
+            case .live(let date, let table): EventProcesses(sampledAt: date, rankings: table, limits: limits)
+            case .captured(let snapshot): snapshot
+            }
+        }
+    }
+    private var latestProcesses: CachedProcesses?
     private var captureTask: Task<Void, Never>?
     private var diskLow = false
     private var latestProbe: Date?
@@ -169,10 +194,11 @@ final class MonitorModel: ObservableObject {
         worker = HistoryWorker(
             root: root ?? support.appendingPathComponent("com.dongdongqiang.cyber-thermometer"),
             options: profile.archive)
+        processes.eventLimits = profile.events && profile.names ? profile.eventLimits : nil
         processes.onRanks = { [weak self] table in
             if !table.isEmpty || self?.ranks.isEmpty == false { self?.ranks = table }
-            if !table.isEmpty && self?.preferences.names == true {
-                self?.latestProcesses = EventProcesses(sampledAt: Date(), rankings: table)
+            if !table.isEmpty && self?.processes.eventLimits != nil {
+                self?.latestProcesses = .live(Date(), table)
             }
         }
         processes.onUpdate = { [weak self] state in
@@ -238,7 +264,7 @@ final class MonitorModel: ObservableObject {
                 || (hasSample && (previous == .hot || previous == .heavy) && state != .offline))
         {
             let reason = state == .hot ? s.thermalStateText : state == .heavy ? "持续高负载" : "负载已回落"
-            events.append(MonitorEvent(p, reason: reason, process: ranks[.cpu]?.first?.name))
+            events.append(MonitorEvent(p, reason: reason))
             notify(reason, key: state.rawValue)
         }
         if low && !diskLow {
@@ -248,12 +274,7 @@ final class MonitorModel: ObservableObject {
         }
         diskLow = low
         hasSample = true
-        let captured = events.map(enrich)
-        change { db in
-            db.record(p, level: state)
-            for item in captured { db.append(item) }
-        }
-        captureIfNeeded(captured)
+        record(events, sample: p, level: state)
         if screenAwake { render?() }
     }
     func bookmark() {
@@ -262,31 +283,41 @@ final class MonitorModel: ObservableObject {
             return
         }
         guard hasSample else { return }
-        let event = enrich(MonitorEvent(point, reason: "刚才卡了"))
-        change { $0.append(event) }
-        captureIfNeeded([event])
+        record([MonitorEvent(point, reason: "刚才卡了")], sample: nil, level: level)
         action?(.open(.history))
     }
     func replaySamples(at time: Date) -> [SamplePoint] {
         points.samples(around: time, radius: 30)
     }
-    private func enrich(_ event: MonitorEvent) -> MonitorEvent {
-        var updated = event
-        if preferences.names, let detail = latestProcesses,
-            abs(detail.sampledAt.timeIntervalSince(event.time)) < 3
-        {
-            updated.processes = detail
-            updated.process = detail.cpu.first?.name
+    private func record(_ events: [MonitorEvent], sample: SamplePoint?, level: LoadLevel) {
+        guard !events.isEmpty, preferences.events else {
+            if let sample { change { $0.record(sample, level: level) } }
+            return
         }
-        return updated
+        let limits = preferences.eventLimits
+        let cache = latestProcesses.flatMap { item in
+            preferences.names && events.allSatisfy { abs(item.sampledAt.timeIntervalSince($0.time)) < 3 }
+                ? item : nil
+        }
+        change { store in
+            if let sample { store.record(sample, level: level) }
+            let detail = cache?.snapshot(limits: limits)
+            for var event in events {
+                event.processes = detail
+                event.process = detail?.cpu.first?.name
+                store.append(event)
+            }
+        }
+        if cache == nil { captureIfNeeded(events) }
     }
     private func captureIfNeeded(_ items: [MonitorEvent]) {
         guard preferences.events, preferences.names, !items.isEmpty else { return }
         for item in items where item.processes == nil { pendingEvents.insert(item.id) }
         guard captureTask == nil, !pendingEvents.isEmpty else { return }
         // A burst of marks shares one pair of scans instead of spawning a scan per event.
+        let limits = preferences.eventLimits
         captureTask = Task { [weak self] in
-            let task = Task.detached(priority: .utility) { try await EventProcesses.capture() }
+            let task = Task.detached(priority: .utility) { try await EventProcesses.capture(limits: limits) }
             let data = await withTaskCancellationHandler {
                 try? await task.value
             } onCancel: {
@@ -299,7 +330,7 @@ final class MonitorModel: ObservableObject {
                 self.pendingEvents = []
                 return
             }
-            self.latestProcesses = data
+            if self.preferences.eventLimits == limits { self.latestProcesses = .captured(data) }
             self.worker.change({ db in
                 for id in pending { db.attach(data, to: id) }
             }) { [weak self] info in

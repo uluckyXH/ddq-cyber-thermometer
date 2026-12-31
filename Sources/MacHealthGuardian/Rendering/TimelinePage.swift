@@ -43,6 +43,7 @@ struct TimelinePage: View {
                                     model: model, episode: episode, event: event,
                                     replay: $replay, height: bounds.size.height
                                 )
+                                .id(episode.id)
                                 .padding(.horizontal, bounds.size.width < 860 ? 14 : 22)
                                 .padding(.vertical, bounds.size.height < 540 ? 10 : 15)
                                 .id("replayTop")

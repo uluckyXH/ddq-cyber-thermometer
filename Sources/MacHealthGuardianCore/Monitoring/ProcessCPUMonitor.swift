@@ -11,6 +11,7 @@ public final class ProcessCPUMonitor {
     public var onUpdate: ((ProcessCPUState) -> Void)?
 
     public var onRanks: (([Resource: [Contributor]]) -> Void)?
+    public var eventLimits: EventProcessLimits?
     private var samplingTask: Task<Void, Never>?
 
     public init() {}
@@ -26,9 +27,10 @@ public final class ProcessCPUMonitor {
                 let delay: Duration
                 do {
                     let current = try ProcessCPUSampler().sample(reusing: previous)
-                    let table = ranks.push(current)
+                    let limits = await self?.eventLimits
+                    let table = ranks.push(current, limits: limits)
                     try Task.checkCancellation()
-                    await self?.publish(table, first: previous == nil)
+                    await self?.publish(table, first: previous == nil, limits: limits)
                     delay = previous == nil ? .seconds(1) : .seconds(2)
                     previous = current
                 } catch is CancellationError {
@@ -50,8 +52,9 @@ public final class ProcessCPUMonitor {
         }
     }
 
-    private func publish(_ table: [Resource: [Contributor]]?, first: Bool) {
-        guard !Task.isCancelled else { return }
+    private func publish(_ table: [Resource: [Contributor]]?, first: Bool, limits: EventProcessLimits? = nil)
+    {
+        guard !Task.isCancelled, table == nil || eventLimits == limits else { return }
         onRanks?(table ?? [:])
         guard let table else {
             onUpdate?(.unavailable)

@@ -9,6 +9,14 @@ public struct Contributor: Identifiable, Sendable {
     public let id: Int32
     public let name: String
     public let value: Double
+    let startedAt: UInt64?
+
+    init(id: Int32, name: String, value: Double, startedAt: UInt64? = nil) {
+        self.id = id
+        self.name = name
+        self.value = value
+        self.startedAt = startedAt
+    }
 }
 
 /// Visible rankings are short. Keep a sorted prefix instead of retaining and
@@ -74,7 +82,7 @@ extension ProcessCPUSample {
                 }
             }
             if let value, value > 0 || kind == .cpu {
-                result.add(Contributor(id: pid, name: p.name, value: value))
+                result.add(Contributor(id: pid, name: p.name, value: value, startedAt: p.startedAt))
             }
         }
         return result.result
@@ -90,7 +98,9 @@ public struct ProcessRanks: Sendable {
     private var previous: ProcessCPUSample?
     private var history: [(time: Double, bytes: [Int32: Footprint])] = []
     public init() {}
-    public mutating func push(_ sample: ProcessCPUSample) -> [Resource: [Contributor]] {
+    public mutating func push(_ sample: ProcessCPUSample, limits: EventProcessLimits? = nil)
+        -> [Resource: [Contributor]]
+    {
         let now = sample.seconds
         defer {
             previous = sample
@@ -105,7 +115,9 @@ public struct ProcessRanks: Sendable {
         }
         history.removeAll { now - $0.time > 70 }
         var out = [Resource: [Contributor]]()
-        for key in [Resource.cpu, .memory, .read, .write] { out[key] = sample.ranking(key, since: earlier) }
+        for key in [Resource.cpu, .memory, .read, .write] {
+            out[key] = sample.ranking(key, since: earlier, limit: limits?[key] ?? 5)
+        }
         if let baseline = history.last(where: { now - $0.time >= 60 }) {
             var growth = Leaders(limit: 5)
             for (pid, p) in sample.processes {

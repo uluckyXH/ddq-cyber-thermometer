@@ -37,7 +37,7 @@ struct ReplayChart: View {
     @State private var seconds: [SamplePoint] = []
     @State private var minutes: [SamplePoint] = []
     @State private var eventID: UUID?
-    @State private var showMinutes = false
+    @Binding var showMinutes: Bool
     @State private var hovered: SamplePoint?
     @State private var failed = false
     @Environment(\.colorScheme) private var scheme

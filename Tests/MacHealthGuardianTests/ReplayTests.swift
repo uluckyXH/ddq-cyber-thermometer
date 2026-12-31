@@ -1,8 +1,41 @@
+import AppKit
 import XCTest
 @testable import MacHealthGuardian
 @testable import MacHealthGuardianCore
 
 final class ReplayTests: XCTestCase {
+    @MainActor
+    func testClosingReplayCanBeInterruptedAndReleasesPages() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["DDQ_LIVE"] == "1", "Local AppKit test")
+        _ = NSApplication.shared
+        let suite = "DDQ-reopen-" + UUID().uuidString
+        let prefs = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let model = MonitorModel(defaults: prefs, root: folder)
+        model.screen = .history
+        let window = MonitorWindow(model: model, mode: .detail)
+        defer {
+            window.close()
+            model.stop()
+            prefs.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        window.orderBack(nil)
+        if !WindowMotion.reduced {
+            window.performClose(nil)
+            try await Task.sleep(for: .milliseconds(30))
+            window.transition(to: .detail)
+            try await Task.sleep(for: .milliseconds(300))
+            XCTAssertTrue(window.isVisible)
+            XCTAssertEqual(window.alphaValue, 1, accuracy: 0.01)
+            XCTAssertEqual(window.retainedLayouts, [.detail])
+        }
+        window.performClose(nil)
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertFalse(window.isVisible)
+        XCTAssertTrue(window.retainedLayouts.isEmpty)
+    }
+
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
     private func event(_ offset: Double, _ reason: String, pressure: Double = 40) -> MonitorEvent {

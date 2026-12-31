@@ -233,7 +233,29 @@ struct StoragePage: View {
                 }
                 Toggle("记录异常和手动标记（最多 200 条）", isOn: $model.preferences.events)
                 Toggle("记录事件附近的进程与占用", isOn: $model.preferences.names).disabled(!model.preferences.events)
-                Text("仅保留 CPU、内存、磁盘读写各前三项及时间。关闭此项会清除历史进程名和明细。")
+                if model.preferences.events && model.preferences.names {
+                    HStack(spacing: 18) {
+                        Picker(
+                            "CPU、内存各保留",
+                            selection: Binding(
+                                get: { model.preferences.eventLimits.processes },
+                                set: { model.preferences.eventProcessCount = $0 })
+                        ) {
+                            ForEach(EventProcessLimits.choices, id: \.self) { Text("前 \($0) 名").tag($0) }
+                        }
+                        Picker(
+                            "磁盘读、写各保留",
+                            selection: Binding(
+                                get: { model.preferences.eventLimits.disk },
+                                set: { model.preferences.eventDiskCount = $0 })
+                        ) {
+                            ForEach(EventProcessLimits.choices, id: \.self) { Text("前 \($0) 名").tag($0) }
+                        }
+                    }
+                    Text("仅影响新记录。回看默认显示前 5 名，可展开全部。可识别时附应用名或项目简称，路径和命令行不会写入历史。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Text("关闭进程记录会清除已保存的进程名、归属和占用明细。")
                     .font(.caption).foregroundStyle(.secondary)
             }.disabled(!model.preferences.history)
             Text("日报最多保留 90 天。容量预算包含数据库及回滚日志，预留空间不足时暂停写入。磁盘可用空间低于 1 GB 时只保留实时监控。").font(.caption)
